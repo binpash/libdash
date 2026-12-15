@@ -156,22 +156,26 @@ jobs:
           ls dist
 
       - name: Deploy 'latest' release on GH
-        uses: marvinpinto/action-automatic-releases@latest
-        with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          automatic_release_tag: "latest"
-          prerelease: true
-          title: "Python source and binary distributions"
-          files: |
-            dist/*
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release delete latest --cleanup-tag --yes
+          fi
+          gh release create latest dist/* \
+            --target "$GITHUB_SHA" \
+            --prerelease --latest=false \
+            --title "Python source and binary distributions" \
+            --notes "Built from $GITHUB_SHA."
 
       - name: Deploy test distribution to Test PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.TEST_PYPI_API_TOKEN }}
           verbose: true
-          repository_url: https://test.pypi.org/legacy/
-          skip_existing: true
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true
 
       - name: Deploy tagged release on PyPI
         if: startsWith(github.ref, 'refs/tags')
