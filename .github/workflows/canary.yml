@@ -11,8 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - macos-15
-          - macos-26
+          - macos-latest
           - ubuntu-22.04
           - ubuntu-24.04
           - ubuntu-26.04
@@ -41,31 +40,51 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - macos-15
-          - macos-26
+          - macos-latest
           - ubuntu-22.04
           - ubuntu-24.04
           - ubuntu-26.04
-        python-version:
-          - '3.10'
-          - '3.12'
-          - '3.14'
-        repository_url:
-          - https://pypi.org/simple/
-          - https://test.pypi.org/simple/
 
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Use Python ${{ matrix.python-version }}
+      - name: Install Python versions
         uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: |
+            3.10
+            3.11
+            3.12
+            3.13
+            3.14
 
-      - name: Install Python bindings from ${{ matrix.repository_url }}
-        run: pip install -v --only-binary libdash -i "${{ matrix.repository_url }}" libdash
-
-      - name: Test Python library
+      # One job covers every version and index because macOS runners are scarce.
+      - name: Install and test Python bindings from PyPI and Test PyPI
         run: |
-          RT="$(printf 'import libdash\nasts = libdash.parse("-", True)\nfor (ast, lines, linno_before, linno_after) in asts:\n  print(libdash.to_string(ast))\n')"
-          test "$(echo hi | python -c "$RT")" = "hi"
+          cat >rt.py <<'EOF'
+          import libdash
+          for (ast, lines, linno_before, linno_after) in libdash.parse("-", True):
+              print(libdash.to_string(ast))
+          EOF
+
+          check() {
+            "python$1" -m venv "$3" &&
+              "$3/bin/pip" install --only-binary libdash -i "$2" libdash &&
+              test "$(echo hi | "$3/bin/python" rt.py)" = "hi"
+          }
+
+          failed=0
+          for version in 3.10 3.11 3.12 3.13 3.14; do
+            for index in pypi.org test.pypi.org; do
+              echo "::group::Python $version from $index"
+              result=ok
+              check "$version" "https://$index/simple/" "venv-$version-$index" || result=failed
+              echo "::endgroup::"
+              echo "Python $version from $index: $result"
+              if [ "$result" = failed ]; then
+                echo "::error::Python $version from $index failed"
+                failed=1
+              fi
+            done
+          done
+          exit "$failed"
