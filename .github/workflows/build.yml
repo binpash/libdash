@@ -140,13 +140,30 @@ jobs:
       - package-python
       - build-both-and-compare
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags')
+    # Always run, so that this job fails, rather than being skipped, when any
+    # job it needs fails, is cancelled, or never gets a runner. That makes it
+    # usable as the single required check for merging.
+    if: always()
+    env:
+      DEPLOY: ${{ github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags') }}
 
     steps:
+      - name: Check that every needed job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' >/dev/null || {
+            echo "::error::A job this one needs did not succeed"
+            exit 1
+          }
+
       - name: Download distributions
+        if: env.DEPLOY == 'true'
         uses: actions/download-artifact@v8
 
       - name: Rename distributions
+        if: env.DEPLOY == 'true'
         run: |
           mkdir dist
           ls bdist.*/
@@ -156,6 +173,7 @@ jobs:
           ls dist
 
       - name: Deploy 'latest' release on GH
+        if: env.DEPLOY == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -170,6 +188,7 @@ jobs:
             --notes "Built from $GITHUB_SHA."
 
       - name: Deploy test distribution to Test PyPI
+        if: env.DEPLOY == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.TEST_PYPI_API_TOKEN }}
